@@ -1,0 +1,30 @@
+name: widgetbook_mcp
+description: MCP server and Widgetbook integration for inspecting and interacting with a live Widgetbook.
+version: 0.1.0
+homepage: https://www.widgetbook.io?utm_source=pub.dev&utm_medium=link&utm_campaign=widgetbook_mcp
+repository: https://github.com/widgetbook/widgetbook/tree/main/packages/widgetbook_mcp
+issue_tracker: https://github.com/widgetbook/widgetbook/issues
+documentation: https://docs.widgetbook.io
+topics: [widgetbook, storybook, ui, mcp, ai]
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+  flutter: ">=3.44.0"
+
+dependencies:
+  args: ^2.6.0
+  dart_mcp: ^0.5.2
+  flutter:
+    sdk: flutter
+  meta: ^1.16.0
+  path: ^1.9.0
+  web_socket_channel: ^3.0.0
+  widgetbook: ^3.25.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  test: ^1.24.1
+
+executables:
+  widgetbook_mcp:
