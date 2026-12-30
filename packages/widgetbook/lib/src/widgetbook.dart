@@ -8,6 +8,7 @@ import 'routing/routing.dart';
 import 'state/default_home_page.dart';
 import 'state/state.dart';
 import 'themes.dart';
+import 'workbench/widgetbook_preview.dart';
 
 /// Describes the configuration for your [Widget] library.
 ///
@@ -184,15 +185,25 @@ class _WidgetbookState extends State<Widgetbook> {
   Widget build(BuildContext context) {
     return WidgetbookScope(
       state: state,
-      child: MaterialApp.router(
-        title: 'Widgetbook',
-        themeMode: widget.themeMode ?? ThemeMode.system,
-        theme: widget.lightTheme ?? Themes.light,
-        darkTheme: widget.darkTheme ?? Themes.dark,
-        routerConfig: router,
-        debugShowCheckedModeBanner: false,
-        scrollBehavior: widget.scrollBehavior,
+      child: RepaintBoundary(
+        key: WidgetbookPreview.appBoundaryKey,
+        child: MaterialApp.router(
+          title: 'Widgetbook',
+          themeMode: widget.themeMode ?? ThemeMode.system,
+          theme: widget.lightTheme ?? Themes.light,
+          darkTheme: widget.darkTheme ?? Themes.dark,
+          routerConfig: router,
+          debugShowCheckedModeBanner: false,
+          scrollBehavior: widget.scrollBehavior,
+        ),
       ),
     );
+  }
+
+  @override
+  void dispose() {
+    widget.integrations?.forEach((integration) => integration.onDispose());
+    state.dispose();
+    super.dispose();
   }
 }

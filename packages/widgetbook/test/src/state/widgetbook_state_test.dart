@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:widgetbook/src/knobs/string_knob.dart';
 import 'package:widgetbook/src/routing/routing.dart';
@@ -252,6 +253,41 @@ void main() {
           )..updateQuery('');
 
           expect(state.queryParams, <String, String>{});
+        },
+      );
+
+      test(
+        'given a state, '
+        'when selecting a use case by path, '
+        'then knobs are cleared and the scenario is reset',
+        () {
+          final knob = StringKnob(label: 'label', initialValue: 'value');
+          final state = WidgetbookState(
+            queryParams: {'knobs': '{${knob.label}:value}'},
+            root: WidgetbookRoot(
+              children: [
+                WidgetbookUseCase(
+                  name: 'Use Case',
+                  builder: (_) => const SizedBox.shrink(),
+                ),
+              ],
+            ),
+          );
+          state.knobs.register(knob, state.queryParams);
+          final before = state.scenarioResetCount;
+
+          expect(state.useCases.keys, contains('use-case'));
+
+          state.selectUseCase('use-case');
+
+          expect(state.path, 'use-case');
+          expect(state.knobs, isEmpty);
+          expect(state.queryParams['knobs'], isNull);
+          expect(state.scenarioResetCount, greaterThan(before));
+          expect(
+            () => state.selectUseCase('missing'),
+            throwsArgumentError,
+          );
         },
       );
 

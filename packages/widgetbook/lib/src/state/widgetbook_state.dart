@@ -303,7 +303,39 @@ class WidgetbookState extends ChangeNotifier {
               ?.map(LayoutPanel.values.byNameOrNull)
               .nonNulls
               .toSet();
+    scenarioResetCount++;
 
+    notifyListeners();
+  }
+
+  /// Incremented whenever the rendered scenario must start from a fresh
+  /// widget state, even if the selected path and controls are unchanged.
+  int scenarioResetCount = 0;
+
+  /// Returns all use cases in the catalog, keyed by their path.
+  Map<String, WidgetbookUseCase> get useCases => Map.unmodifiable(root.table);
+
+  /// Selects the use case at [newPath].
+  ///
+  /// Resets knobs and starts the use case with fresh widget state. Addon query
+  /// parameters are preserved. Throws an [ArgumentError] when [newPath] does
+  /// not exist.
+  void selectUseCase(String newPath) {
+    if (!root.table.containsKey(newPath)) {
+      throw ArgumentError.value(newPath, 'path', 'Unknown use case path');
+    }
+
+    path = newPath;
+    knobs.clear();
+    queryParams.remove('knobs');
+    scenarioResetCount++;
+    notifyListeners();
+  }
+
+  /// Resets the active use case to a fresh widget state while preserving the
+  /// selected path and control values.
+  void resetScenario() {
+    scenarioResetCount++;
     notifyListeners();
   }
 

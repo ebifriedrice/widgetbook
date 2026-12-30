@@ -28,3 +28,4 @@ export 'src/knobs/knobs.dart'
 export 'src/navigation/nodes/nodes.dart';
 export 'src/state/state.dart';
 export 'src/widgetbook.dart';
+export 'src/workbench/widgetbook_preview.dart';

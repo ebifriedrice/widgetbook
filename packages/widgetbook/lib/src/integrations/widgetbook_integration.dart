@@ -12,4 +12,7 @@ abstract class WidgetbookIntegration {
 
   /// Gets called on every [WidgetbookState] change.
   void onChange(WidgetbookState state) {}
+
+  /// Gets called when the [Widgetbook] is disposed.
+  void onDispose() {}
 }
