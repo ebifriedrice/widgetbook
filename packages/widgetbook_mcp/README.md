@@ -21,7 +21,7 @@ Widgetbook.material(
 )
 ```
 
-Sequence captures are stitched into a single contact-sheet pane with [ffmpeg](https://ffmpeg.org/), so `ffmpeg` must be on `PATH` (or pass `--ffmpeg <path>` to the server).
+Sequence captures are composited into a single contact-sheet pane in pure Dart with the `image` package, so no external binaries are needed.
 
 Run the MCP server from the Widgetbook project:
 
@@ -32,7 +32,6 @@ dart run widgetbook_mcp
 Options:
 
 - `--port <port>` — loopback port for the integration connection (default `43123`).
-- `--ffmpeg <path>` — ffmpeg executable used to stitch capture panes.
 
 Configure your agent/client to run `dart run widgetbook_mcp` with the project directory as the working directory. The integration reconnects automatically whenever the app restarts or the server is started after the app.
 
@@ -49,8 +48,8 @@ The server only listens on `127.0.0.1`. Launching, hot reloading, widget-tree in
 | `clear_controls` | Clear addon/knob query parameters |
 | `reset_scenario` | Reset the active use case widget state |
 | `snapshot` | Single PNG of the preview (default) or whole app (`scope: "app"`) |
-| `capture_animation` | Live frame series over a duration, returned as an ffmpeg-stitched contact-sheet pane |
-| `capture_sequence` | Inject scheduled events (hover/click/drag/scroll/...) during a live frame capture, returned as an ffmpeg-stitched pane |
+| `capture_animation` | Live frame series over a duration, returned as a composited contact-sheet pane |
+| `capture_sequence` | Inject scheduled events (hover/click/drag/scroll/...) during a live frame capture, returned as a composited pane |
 | `send_event` | Inject a pointer event (`hover`, `click`, `tap`, `press`, `release`, `drag`, `scroll`) |
 
 Coordinates are logical pixels relative to the preview surface by default, or relative to the whole Widgetbook window with `scope: "app"`.

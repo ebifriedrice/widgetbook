@@ -4,20 +4,16 @@ import 'dart:io';
 
 import 'package:dart_mcp/client.dart';
 import 'package:dart_mcp/stdio.dart';
+import 'package:image/image.dart' as image;
 import 'package:test/test.dart';
 
-const _pngBase64 =
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-
 void main() {
-  test('bridges MCP tools to the app and stitches sequence panes', () async {
-    final temp = await Directory.systemTemp.createTemp('widgetbook_mcp_test_');
-    addTearDown(() => temp.delete(recursive: true));
-
-    final fixture = File('${temp.path}${Platform.pathSeparator}fixture.png');
-    await fixture.writeAsBytes(base64Decode(_pngBase64), flush: true);
-
-    final ffmpegPath = await _createFakeFfmpeg(temp, fixture);
+  test('bridges MCP tools to the app and composites sequence panes', () async {
+    final frames = [
+      _framePng(255, 0, 0),
+      _framePng(0, 255, 0),
+      _framePng(0, 0, 255),
+    ];
     final port = await _freePort();
 
     final process = await Process.start(
@@ -27,8 +23,6 @@ void main() {
         'bin/widgetbook_mcp.dart',
         '--port',
         '$port',
-        '--ffmpeg',
-        ffmpegPath,
       ],
       workingDirectory: Directory.current.path,
     );
@@ -79,7 +73,6 @@ void main() {
       ]),
     );
 
-    // Without an app, tools fail with an actionable error.
     final disconnected = await server.callTool(
       CallToolRequest(name: 'list_use_cases', arguments: const {}),
     );
@@ -102,9 +95,9 @@ void main() {
           ],
         },
         'snapshot' => {
-          'pngBase64': _pngBase64,
-          'width': 1,
-          'height': 1,
+          'pngBase64': frames.first,
+          'width': 4,
+          'height': 3,
           'logicalWidth': 10,
           'logicalHeight': 10,
           'pixelRatio': 1,
@@ -114,12 +107,12 @@ void main() {
         'capture_animation' => {
           'fps': 30,
           'frames': [
-            for (var i = 0; i < 4; i++)
+            for (var i = 0; i < frames.length; i++)
               {
                 'elapsedMs': i * 33,
-                'pngBase64': _pngBase64,
-                'width': 1,
-                'height': 1,
+                'pngBase64': frames[i],
+                'width': 4,
+                'height': 3,
               },
           ],
           'logicalWidth': 10,
@@ -130,12 +123,12 @@ void main() {
         'capture_sequence' => {
           'fps': 15,
           'frames': [
-            for (var i = 0; i < 3; i++)
+            for (var i = 0; i < frames.length; i++)
               {
                 'elapsedMs': i * 66,
-                'pngBase64': _pngBase64,
-                'width': 1,
-                'height': 1,
+                'pngBase64': frames[i],
+                'width': 4,
+                'height': 3,
               },
           ],
           'events': [
@@ -167,7 +160,7 @@ void main() {
     expect(snapshot.isError, isNot(isTrue));
     expect(snapshot.content, hasLength(2));
     expect(snapshot.content[1].isImage, isTrue);
-    expect((snapshot.content[1] as ImageContent).data, _pngBase64);
+    expect((snapshot.content[1] as ImageContent).data, frames.first);
 
     final animation = await server.callTool(
       CallToolRequest(name: 'capture_animation', arguments: const {}),
@@ -178,10 +171,17 @@ void main() {
     final animationMeta =
         jsonDecode((animation.content.first as TextContent).text)
             as Map<String, Object?>;
-    expect(animationMeta['frameCount'], 4);
+    expect(animationMeta['frameCount'], 3);
     expect(animationMeta['columns'], 2);
     expect(animationMeta['rows'], 2);
-    expect(File(animationMeta['sheetPath'] as String).existsSync(), isTrue);
+    expect(animationMeta['sheetWidth'], 32);
+    expect(animationMeta['sheetHeight'], 30);
+    final animationSheet = File(animationMeta['sheetPath'] as String);
+    expect(animationSheet.existsSync(), isTrue);
+    expect(
+      image.decodePng(animationSheet.readAsBytesSync())!.width,
+      32,
+    );
 
     final sequence = await server.callTool(
       CallToolRequest(
@@ -212,35 +212,18 @@ String _textOf(CallToolResult result) {
       .join('\n');
 }
 
+String _framePng(int red, int green, int blue) {
+  final frame = image.Image(width: 4, height: 3, numChannels: 4);
+  image.fill(
+    frame,
+    color: image.ColorRgba8(red, green, blue, 0xff),
+  );
+  return base64Encode(image.encodePng(frame));
+}
+
 Future<int> _freePort() async {
   final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
   final port = socket.port;
   await socket.close();
   return port;
-}
-
-Future<String> _createFakeFfmpeg(Directory temp, File fixture) async {
-  if (Platform.isWindows) {
-    final script = File('${temp.path}${Platform.pathSeparator}fake_ffmpeg.bat');
-    final fixturePath = fixture.path.replaceAll('\\', '\\\\');
-    await script.writeAsString(
-      '@echo off\r\n'
-      'if "%1"=="-version" exit /b 0\r\n'
-      'set "last="\r\n'
-      'for %%a in (%*) do set "last=%%~a"\r\n'
-      'copy /Y "$fixturePath" "%last%" >nul\r\n',
-      flush: true,
-    );
-    return script.path;
-  }
-  final script = File('${temp.path}${Platform.pathSeparator}fake_ffmpeg');
-  await script.writeAsString(
-    '#!/bin/sh\n'
-    'if [ "\$1" = "-version" ]; then exit 0; fi\n'
-    'for arg in "\$@"; do last="\$arg"; done\n'
-    'cp "${fixture.path}" "\$last"\n',
-    flush: true,
-  );
-  await Process.run('chmod', ['+x', script.path]);
-  return script.path;
 }

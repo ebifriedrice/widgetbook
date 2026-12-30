@@ -5,6 +5,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dart_mcp/server.dart';
+import 'package:image/image.dart' as image;
 
 /// MCP server that bridges agent tools to a running Widgetbook app.
 ///
@@ -16,7 +17,6 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
   WidgetbookMcpServer(
     super.channel, {
     this.port = 43123,
-    this.ffmpegPath = 'ffmpeg',
   }) : super.fromStreamChannel(
          implementation: Implementation(
            name: 'widgetbook',
@@ -26,7 +26,7 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
              'Interact with a running Widgetbook app through WidgetbookMcpIntegration. '
              'Use list_use_cases/open_use_case to navigate, get_controls/set_control '
              'to configure addons and knobs, snapshot for single frames, '
-             'capture_animation/capture_sequence for ffmpeg-stitched contact-sheet '
+             'capture_animation/capture_sequence for composited contact-sheet '
              'panes, and send_event to inject pointer input.',
        ) {
     _ready = _start();
@@ -36,16 +36,12 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
   /// Loopback port the Widgetbook integration connects to.
   final int port;
 
-  /// Executable used for stitching frame panes.
-  final String ffmpegPath;
-
   late final Future<void> _ready;
   HttpServer? _httpServer;
   WebSocket? _app;
   int _nextRequestId = 0;
   final Map<int, Completer<Map<String, Object?>>> _pending = {};
   Future<void> _requestQueue = Future.value();
-  bool? _ffmpegAvailable;
 
   /// Completes once the loopback WebSocket listener is bound.
   Future<void> get started => _ready;
@@ -296,7 +292,7 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
       Tool(
         name: 'capture_animation',
         description:
-            'Captures a live real-time frame sequence over a duration and returns it as a single ffmpeg-stitched contact-sheet pane. Frames are sampled from the actual app; timestamps are real elapsed time, not deterministic.',
+            'Captures a live real-time frame sequence over a duration and returns it as a single composited contact-sheet pane. Frames are sampled from the actual app; timestamps are real elapsed time, not deterministic.',
         inputSchema: Schema.object(
           properties: {
             'durationMs': Schema.int(
@@ -326,7 +322,7 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
       Tool(
         name: 'capture_sequence',
         description:
-            'Captures a live frame sequence while injecting one or more pointer events at scheduled offsets, then returns a single ffmpeg-stitched contact-sheet pane showing how the UI changed. Example: events [{type:"hover", x:120, y:80, atMs:150}] with durationMs 1000.',
+            'Captures a live frame sequence while injecting one or more pointer events at scheduled offsets, then returns a single composited contact-sheet pane showing how the UI changed. Example: events [{type:"hover", x:120, y:80, atMs:150}] with durationMs 1000.',
         inputSchema: Schema.object(
           properties: {
             'events': Schema.list(
@@ -472,7 +468,6 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
   Future<CallToolResult> _captureAnimation(CallToolRequest request) async {
     final args = _arguments(request);
     try {
-      await _ensureFfmpeg();
       final result = await _callApp('capture_animation', {
         if (args['durationMs'] != null) 'durationMs': args['durationMs'],
         if (args['fps'] != null) 'fps': args['fps'],
@@ -492,7 +487,6 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
   Future<CallToolResult> _captureSequence(CallToolRequest request) async {
     final args = _arguments(request);
     try {
-      await _ensureFfmpeg();
       final result = await _callApp('capture_sequence', {
         'events': args['events'] ?? const [],
         if (args['durationMs'] != null) 'durationMs': args['durationMs'],
@@ -520,7 +514,7 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
     }
     final frames = rawFrames.cast<Map<String, Object?>>();
     final fps = (result['fps'] as num?)?.toDouble() ?? 30;
-    final sheet = await _stitchFrames(frames, fps: fps, prefix: kind);
+    final sheet = await _stitchFrames(frames, prefix: kind);
     final metadata = <String, Object?>{
       'kind': kind,
       'fps': fps,
@@ -552,102 +546,77 @@ base class WidgetbookMcpServer extends MCPServer with ToolsSupport {
     );
   }
 
-  Future<void> _ensureFfmpeg() async {
-    if (_ffmpegAvailable == true) return;
-    if (_ffmpegAvailable == false) {
-      throw StateError(
-        'ffmpeg is required to stitch capture sequences into a pane but was not found on PATH.',
-      );
-    }
-    try {
-      final result = await Process.run(ffmpegPath, ['-version']);
-      _ffmpegAvailable = result.exitCode == 0;
-    } catch (_) {
-      _ffmpegAvailable = false;
-    }
-    if (_ffmpegAvailable != true) {
-      throw StateError(
-        'ffmpeg is required to stitch capture sequences into a pane but was not found on PATH.',
-      );
-    }
-  }
-
   Future<_ContactSheet> _stitchFrames(
     List<Map<String, Object?>> frames, {
-    required double fps,
     required String prefix,
   }) async {
+    final decoded = <image.Image>[];
+    for (var i = 0; i < frames.length; i++) {
+      final base64Data = frames[i]['pngBase64'];
+      if (base64Data is! String) {
+        throw StateError('Frame $i is missing image data.');
+      }
+      final frame = image.decodeImage(base64Decode(base64Data));
+      if (frame == null) {
+        throw StateError('Frame $i is not a valid image.');
+      }
+      decoded.add(frame);
+    }
+
+    final first = decoded.first;
+    final cellWidth = math.min(first.width, 320);
+    final resized = [
+      for (final frame in decoded)
+        frame.width == cellWidth
+            ? frame
+            : image.copyResize(
+                frame,
+                width: cellWidth,
+                interpolation: image.Interpolation.linear,
+              ),
+    ];
+    final cellHeight = resized.map((frame) => frame.height).reduce(math.max);
+    final columns = math.sqrt(resized.length).ceil();
+    final rows = (resized.length / columns).ceil();
+    const margin = 8;
+    const padding = 8;
+    final width = margin * 2 + columns * cellWidth + (columns - 1) * padding;
+    final height = margin * 2 + rows * cellHeight + (rows - 1) * padding;
+
+    final sheet = image.Image(
+      width: width,
+      height: height,
+      numChannels: 4,
+    );
+    image.fill(
+      sheet,
+      color: image.ColorRgba8(0x20, 0x20, 0x20, 0xff),
+    );
+    for (var i = 0; i < resized.length; i++) {
+      final column = i % columns;
+      final row = i ~/ columns;
+      image.compositeImage(
+        sheet,
+        resized[i],
+        dstX: margin + column * (cellWidth + padding),
+        dstY: margin + row * (cellHeight + padding),
+      );
+    }
+
+    final bytes = image.encodePng(sheet);
     final directory = await Directory.systemTemp.createTemp(
       'widgetbook_mcp_${prefix}_',
     );
-    try {
-      for (var i = 0; i < frames.length; i++) {
-        final frame = frames[i];
-        final base64Data = frame['pngBase64'];
-        if (base64Data is! String) {
-          throw StateError('Frame $i is missing image data.');
-        }
-        final path =
-            '${directory.path}${Platform.pathSeparator}frame_${i.toString().padLeft(5, '0')}.png';
-        await File(path).writeAsBytes(base64Decode(base64Data), flush: true);
-      }
-
-      final firstWidth = (frames.first['width'] as num?)?.toDouble() ?? 320;
-      final cellWidth = math.min(firstWidth, 320.0).round();
-      final columns = math.sqrt(frames.length).ceil();
-      final rows = (frames.length / columns).ceil();
-      final sheetPath = '${directory.path}${Platform.pathSeparator}sheet.png';
-      final filter =
-          'scale=$cellWidth:-1,tile=${columns}x$rows:padding=8:margin=8:color=0x202020';
-      final args = <String>[
-        '-y',
-        '-hide_banner',
-        '-loglevel',
-        'error',
-        '-framerate',
-        fps.toString(),
-        '-start_number',
-        '0',
-        '-i',
-        '${directory.path}${Platform.pathSeparator}frame_%05d.png',
-        '-vf',
-        filter,
-        '-frames:v',
-        '1',
-        sheetPath,
-      ];
-      final result = await Process.run(ffmpegPath, args);
-      if (result.exitCode != 0) {
-        throw StateError(
-          'ffmpeg failed to stitch the capture pane: ${result.stderr}',
-        );
-      }
-      final bytes = await File(sheetPath).readAsBytes();
-      final dimensions = _pngDimensions(bytes);
-      return _ContactSheet(
-        path: sheetPath,
-        bytes: bytes,
-        width: dimensions.$1,
-        height: dimensions.$2,
-        columns: columns,
-        rows: rows,
-      );
-    } catch (_) {
-      // Leave the directory in place only when it contains a sheet for the
-      // agent to inspect; otherwise clean up.
-      final sheet = File(
-        '${directory.path}${Platform.pathSeparator}sheet.png',
-      );
-      if (!await sheet.exists()) {
-        await directory.delete(recursive: true);
-      }
-      rethrow;
-    }
-  }
-
-  (int, int) _pngDimensions(Uint8List bytes) {
-    final data = ByteData.sublistView(bytes);
-    return (data.getUint32(16), data.getUint32(20));
+    final sheetPath = '${directory.path}${Platform.pathSeparator}sheet.png';
+    await File(sheetPath).writeAsBytes(bytes, flush: true);
+    return _ContactSheet(
+      path: sheetPath,
+      bytes: bytes,
+      width: width,
+      height: height,
+      columns: columns,
+      rows: rows,
+    );
   }
 }
 

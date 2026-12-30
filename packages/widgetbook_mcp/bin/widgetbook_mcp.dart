@@ -12,11 +12,6 @@ Future<void> main(List<String> arguments) async {
       defaultsTo: '43123',
       help: 'Loopback port for the Widgetbook integration WebSocket.',
     )
-    ..addOption(
-      'ffmpeg',
-      defaultsTo: 'ffmpeg',
-      help: 'Path to the ffmpeg executable used to stitch capture panes.',
-    )
     ..addFlag('help', abbr: 'h', negatable: false);
 
   final ArgResults results;
@@ -44,7 +39,6 @@ Future<void> main(List<String> arguments) async {
   final server = WidgetbookMcpServer(
     stdioChannel(input: stdin, output: stdout),
     port: port,
-    ffmpegPath: results['ffmpeg'] as String,
   );
 
   try {
